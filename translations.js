@@ -1,22 +1,8 @@
-/*
- * translations.js
- * ------------------------------------------------------------------
- * Multilingual source material for the typographic flower.
- *
- * LOVE  : "I love you" in 120+ languages. Used for every petal.
- * GROWTH: short botanical words in many languages. Used for the
- *         stem and leaves so the green structure is typographic too.
- *
- * To add a language, append an entry:
- *   { lang: "Language name", text: "phrase", script: "Latin" }
- * Nothing else needs to change.
- * ------------------------------------------------------------------
- */
 (function () {
   "use strict";
 
   var LOVE_TRANSLATIONS = [
-    // ── Europe / Latin, Greek, Cyrillic ─────────────────────────────
+
     { lang: "English", text: "I love you", script: "Latin" },
     { lang: "Spanish", text: "Te amo", script: "Latin" },
     { lang: "French", text: "Je t'aime", script: "Latin" },
@@ -64,7 +50,6 @@
     { lang: "Latvian", text: "Es mīlu tevi", script: "Latin" },
     { lang: "Lithuanian", text: "Aš tave myliu", script: "Latin" },
 
-    // ── Celtic, Romance minorities ─────────────────────────────────
     { lang: "Irish", text: "Tá grá agam duit", script: "Latin" },
     { lang: "Scottish Gaelic", text: "Tha gaol agam ort", script: "Latin" },
     { lang: "Welsh", text: "Rwy'n dy garu di", script: "Latin" },
@@ -81,7 +66,6 @@
     { lang: "Latin", text: "Te amo", script: "Latin" },
     { lang: "Esperanto", text: "Mi amas vin", script: "Latin" },
 
-    // ── Middle East / Central Asia / South Asia ────────────────────
     { lang: "Hebrew", text: "אני אוהב אותך", script: "Hebrew" },
     { lang: "Arabic", text: "أحبك", script: "Arabic" },
     { lang: "Persian", text: "دوستت دارم", script: "Arabic" },
@@ -108,7 +92,6 @@
     { lang: "Tibetan", text: "ང་ཁྱེད་རང་ལ་དགའ་པོ་ཡོད", script: "Tibetan" },
     { lang: "Mongolian", text: "Би чамд хайртай", script: "Cyrillic" },
 
-    // ── East and Southeast Asia ────────────────────────────────────
     { lang: "Chinese (Simplified)", text: "我爱你", script: "Han" },
     { lang: "Chinese (Traditional)", text: "我愛你", script: "Han" },
     { lang: "Cantonese", text: "我愛你", script: "Han" },
@@ -125,7 +108,6 @@
     { lang: "Javanese", text: "Aku tresno kowe", script: "Latin" },
     { lang: "Sundanese", text: "Abdi bogoh ka anjeun", script: "Latin" },
 
-    // ── Africa ─────────────────────────────────────────────────────
     { lang: "Swahili", text: "Nakupenda", script: "Latin" },
     { lang: "Amharic", text: "እወድሃለሁ", script: "Ethiopic" },
     { lang: "Somali", text: "Waan ku jeclahay", script: "Latin" },
@@ -144,7 +126,6 @@
     { lang: "Chichewa", text: "Ndimakukonda", script: "Latin" },
     { lang: "Wolof", text: "Nob naa la", script: "Latin" },
 
-    // ── Americas and Pacific ──────────────────────────────────────
     { lang: "Quechua", text: "Munakuyki", script: "Latin" },
     { lang: "Guaraní", text: "Rohayhu", script: "Latin" },
     { lang: "Nahuatl", text: "Nimitztlazohtla", script: "Latin" },
@@ -163,10 +144,6 @@
     { lang: "Tok Pisin", text: "Mi laikim yu", script: "Latin" }
   ];
 
-  /*
-   * Short botanical words: the vocabulary of the stem and leaves.
-   * Kept deliberately short so they read as texture at small sizes.
-   */
   var GROWTH_WORDS = [
     { lang: "English", text: "grow" }, { lang: "English", text: "root" },
     { lang: "English", text: "bloom" }, { lang: "English", text: "light" },

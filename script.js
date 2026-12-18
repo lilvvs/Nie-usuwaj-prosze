@@ -1,25 +1,8 @@
-/*
- * script.js
- * ---------------------------------------------------------------------------
- * A generative typographic flower.
- *
- * Architecture
- *   View               – viewport sizing, DPR and pseudo-3D projection
- *   TranslationManager – multilingual phrase pools and text metrics
- *   TextParticle       – one typographic fragment (petal, stem or leaf)
- *   Petal              – parametric petal geometry + its text population
- *   Flower             – all petals, their staggered bloom and depth sorting
- *   Stem / Leaf        – the green typographic plant
- *   AnimationController– clock, visibility pausing and the rAF loop
- *
- * Everything is procedural: no images, video or external assets.
- * ---------------------------------------------------------------------------
- */
 (function () {
   "use strict";
 
   var TAU = Math.PI * 2;
-  /* Must match --bg in style.css so the canvas is indistinguishable from the page. */
+
   var BG = "#050505";
   var BG_MID = "#0b0509";
 
@@ -84,7 +67,6 @@
     ];
   }
 
-  /* Deterministic PRNG so the flower is identical on every load. */
   function mulberry32(seed) {
     var a = seed >>> 0;
     return function () {
@@ -109,10 +91,6 @@
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
   }
 
-  /* -------------------------------------------------------------------------
-   * Tunable configuration
-   * ---------------------------------------------------------------------- */
-
   var FONT_STACK =
     '"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,' +
     '"Book Antiqua","Noto Serif","Noto Serif Display",Georgia,"Times New Roman",' +
@@ -122,7 +100,7 @@
 
   var CONFIG = {
     seed: 14022026,
-    /* Strength of the radial glow behind the bloom (1 = 100%). */
+
     glow: 1,
 
     view: {
@@ -131,15 +109,13 @@
       halfWidth: 2,
       halfHeight: 1.8,
       compositionCenterY: 0.26,
+      mobileCenterY: -0.18,
       maxDpr: 1,
-      /* Render below CSS resolution on high-DPI screens: text is soft but
-         both rasterisation and compositing cost drop by the square. */
-      renderScale: 0.75,
-      /* Hard ceiling on backing-store pixels; on large viewports the render
-         scale is lowered further to stay inside it. */
-      maxPixels: 130000,
-      /* World-space extents of everything drawn (flower + text), used to
-         size the canvas to its content instead of the whole hero. */
+
+      renderScale: 0.9,
+
+      maxPixels: 320000,
+
       contentHalfWidth: 1.1,
       contentTop: 1.45,
       contentBottom: 0.95
@@ -154,33 +130,32 @@
       minFragments: 800,
       maxFragments: 3200,
       lowPowerFactor: 0.65,
-      /* Multiplies text size; fragment density compensates inversely. */
-      grain: 1,
-      /* Share of fragments locked to 0°/90°. Rotated text is far more
-         expensive to rasterise, so most of the weave stays axis-aligned. */
+
+      grain: 0.6,
+      brightness: 1,
+
       snapRatio: 0.35
     },
 
     camera: {
       start: 1.2,
       end: 4.3,
-      pitch: 0.66, /* ~38°: from a front view to a 3/4 top view */
-      yaw: 0.24 /* ~14°, so the bloom is not perfectly symmetric */
+      pitch: 0.66,
+      yaw: 0.24
     },
 
     flower: {
       centerY: 0.5,
-      /* How far petals reach when open (1 = the modelled spread). */
+
       openSpread: 1.05,
+      shapeExp: 0.5,
       bud: {
         baseY: 0.03,
         height: 0.66,
         radius: 0.155,
         wrap: 0.8
       },
-      /* count, length, width, cup (toward camera), tilt, depth, base radius.
-         Widths are kept below the arc spacing between petals in a layer so
-         each petal keeps its own silhouette instead of merging into a blob. */
+
       layers: [
         { count: 9, length: 0.58, width: 0.27, cup: -0.03, tilt: -0.06, z: -0.1, base: 0.42 },
         { count: 8, length: 0.52, width: 0.245, cup: 0.02, tilt: -0.02, z: -0.05, base: 0.33 },
@@ -205,7 +180,7 @@
     ],
 
     timing: {
-      /* gather 0-1.2 · tighten 1.2-2.2 · burst 2.2-3.1 · settle 3.1-4.3 */
+
       bloomStart: 2.2,
       bloomEnd: 3.1,
       settleEnd: 4.3,
@@ -228,14 +203,18 @@
         "#d4ffe5", "#a9f5c6", "#83e9ad", "#5fd996", "#40c47c",
         "#2cac68", "#1e9056", "#147546", "#b8f5d1", "#6fe2a3"
       ],
-      /* RGB (0-1) of the glow behind the flower; follows the hue control. */
+
+      core: [
+        "#fff6c2", "#ffe98a", "#ffd94f", "#f7c62e", "#e8b21a", "#d29c0e",
+        "#fff0a8", "#ffdf6e"
+      ],
+
+      thorn: ["#6b2230", "#4a1420", "#8a2c3c", "#2f0a12"],
+      anther: ["#8a2c20", "#b8432c", "#d9a13a", "#f2c14e", "#e0b04a"],
+
       glow: [0.62, 0.18, 0.35]
     }
   };
-
-  /* -------------------------------------------------------------------------
-   * Font cache
-   * ---------------------------------------------------------------------- */
 
   var FONT_MIN = 5;
   var FONT_MAX = 30;
@@ -259,7 +238,7 @@
     if (idx >= 0 && idx < fontTable.length) {
       return fontTable[idx][Math.min(weightIndex, FONT_WEIGHTS.length - 1)];
     }
-    /* Export renders text far larger than the on-screen table covers. */
+
     var weight = FONT_WEIGHTS[Math.min(weightIndex, FONT_WEIGHTS.length - 1)];
     return weight + " " + size.toFixed(1) + "px " + FONT_STACK;
   }
@@ -267,14 +246,6 @@
   function quantizedSize(size) {
     return FONT_MIN + Math.round((size - FONT_MIN) / FONT_STEP) * FONT_STEP;
   }
-
-  /* -------------------------------------------------------------------------
-   * Renderers
-   *
-   * Both expose the same interface, so the flower code never cares which one
-   * is active:
-   *   resize(w, h, dpr) · begin() · text(...) · end()
-   * ---------------------------------------------------------------------- */
 
   class GlyphAtlas {
     constructor(size) {
@@ -415,7 +386,6 @@
       );
       gl.uniform1i(this.uTex, 0);
 
-      /* Reserve an opaque white texel for solid-colour geometry. */
       this.atlas.ctx.fillStyle = "#fff";
       this.atlas.ctx.fillRect(0, 0, 2, 2);
       this.whiteU = 1 / this.atlas.size;
@@ -491,7 +461,6 @@
       this.vertexCount++;
     }
 
-    /* Soft radial glow behind the bloom, drawn as a vertex-coloured fan. */
     backdrop(cx, cy, radius) {
       var glow = CONFIG.glow;
       if (glow <= 0) return;
@@ -533,7 +502,6 @@
       var g = rgb[1];
       var b = rgb[2];
 
-      /* corners: tl, tr, br, bl in the rotated text frame */
       var lx = [-hw, hw, hw, -hw];
       var ly = [-hh, -hh, hh, hh];
       var uu = [e.u0, e.u1, e.u1, e.u0];
@@ -643,10 +611,6 @@
     }
   }
 
-  /* -------------------------------------------------------------------------
-   * View
-   * ---------------------------------------------------------------------- */
-
   class View {
     constructor(canvas, hero) {
       this.canvas = canvas;
@@ -659,11 +623,10 @@
       this.originY = 0;
       this.baseOriginY = 0;
       this.sizeFactor = 1;
-      /* Multiplies glyph sizes for off-screen export renders. */
+
       this.textScale = 1;
       this.lowPower = false;
 
-      /* camera: pitch rotates the world toward a top view, yaw turns it */
       this.pitch = 0;
       this.yaw = 0;
       this.cp = 1;
@@ -696,8 +659,6 @@
         )
       );
 
-      /* Only paint the region the flower can actually occupy: the
-         compositor cost of a canvas is proportional to its whole area. */
       var pad = 24;
       var boxW = Math.min(
         heroW,
@@ -714,12 +675,14 @@
       var budgetDpr = Math.sqrt(
         CONFIG.view.maxPixels / Math.max(1, boxW * boxH)
       );
-      this.dpr = Math.max(0.45, Math.min(dprCap, budgetDpr));
+      this.dpr = Math.max(0.5, Math.min(dprCap, budgetDpr));
 
-      var heroOriginY = heroH / 2 + CONFIG.view.compositionCenterY * this.scale;
+      var heroOriginY =
+        heroH / 2 +
+        (heroW < 720 ? CONFIG.view.mobileCenterY : CONFIG.view.compositionCenterY) *
+          this.scale;
       var left = (heroW - boxW) / 2;
-      /* The origin is not centred in the box: content extends further above
-         it than below. Place the box so the origin sits at contentTop. */
+
       var originInBox = CONFIG.view.contentTop * this.scale + pad / 2;
       var top = clamp(heroOriginY - originInBox, 0, heroH - boxH);
 
@@ -745,10 +708,6 @@
       );
     }
   }
-
-  /* -------------------------------------------------------------------------
-   * TranslationManager
-   * ---------------------------------------------------------------------- */
 
   class TranslationManager {
     constructor(data) {
@@ -796,7 +755,6 @@
       return text.length * 0.5;
     }
 
-    /* Use a single custom sentence instead of the language pool. */
     setPhrase(text) {
       var phrase = (text || "").trim();
       if (!phrase) {
@@ -818,10 +776,6 @@
     }
   }
 
-  /* -------------------------------------------------------------------------
-   * TextParticle
-   * ---------------------------------------------------------------------- */
-
   class TextParticle {
     constructor(text, size, alpha, color, phase, weightIndex) {
       this.text = text;
@@ -832,23 +786,20 @@
       this.weightIndex = weightIndex;
       this.u = 0;
       this.v = 0;
-      /* petal width at this fragment, used to fit phrases without clipping */
+
       this.hw = 0;
       this.relW = 0;
       this.fontSlot = 0;
       this.colorSlot = 0;
 
-      /* state A (closed / final plant position) */
       this.ax = 0;
       this.ay = 0;
       this.az = 0;
 
-      /* state B (open flower position) */
       this.bx = 0;
       this.by = 0;
       this.bz = 0;
 
-      /* tangent in state A and B */
       this.tax = 0;
       this.tay = 0;
       this.taz = 0;
@@ -856,10 +807,13 @@
       this.tby = 0;
       this.tbz = 0;
 
-      /* scatter origin */
       this.sx0 = 0;
       this.sy0 = 0;
       this.sz0 = 0;
+
+      this.shx = 0;
+      this.shy = 0;
+      this.shz = 0;
 
       this.formDelay = 0;
       this.formDur = 0.8;
@@ -869,7 +823,6 @@
       this.snap = false;
       this.keep = 1;
 
-      /* per-frame screen state */
       this.x = 0;
       this.y = 0;
       this.dirX = 1;
@@ -910,16 +863,20 @@
         }
       }
 
-      /* idle sway */
       var sway = Math.sin(t * 0.55 + petal.phase) * 0.006;
       x += sway * (0.4 + this.u);
       z += Math.cos(t * 0.45 + petal.phase) * 0.004;
 
-      /* particle shimmer, stronger while the petal is moving */
       var shimmerAmp = 0.0018 + Math.sin(Math.PI * petal.bloomRaw) * 0.006;
       x += Math.sin(t * 0.9 + this.phase) * shimmerAmp;
       y += Math.cos(t * 0.75 + this.phase * 1.3) * shimmerAmp;
       z += Math.sin(t * 0.6 + this.phase * 0.7) * shimmerAmp * 0.8;
+
+      if (petal.shuffle > 0) {
+        x += this.shx * petal.shuffle;
+        y += this.shy * petal.shuffle;
+        z += this.shz * petal.shuffle;
+      }
 
       var x1 = x * view.cy + z * view.sy;
       var z1 = -x * view.sy + z * view.cy;
@@ -929,7 +886,6 @@
       var sx = view.originX + x1 * view.scale * pf;
       var sy = view.originY - y2 * view.scale * pf;
 
-      /* orientation follows the petal's cross-surface tangent */
       var tb = clamp(b, 0, 1.2);
       var tx = lerp(this.tax, this.tbx, tb);
       var ty = lerp(this.tay, this.tby, tb);
@@ -988,7 +944,6 @@
       var sizePx =
         this.size * view.sizeFactor * view.textScale * pf * bloomScale;
 
-      /* Keep each phrase inside its petal instead of clipping it. */
       if (b > 0.04 && this.relW > 0) {
         var avail =
           2 * this.hw * (1 - Math.abs(this.v) * 0.5) * view.scale * pf * 0.95;
@@ -997,10 +952,9 @@
       }
 
       this.sizePx = clamp(sizePx, CONFIG.text.minSize, CONFIG.text.maxSize);
-      /* Keep the rim bright: it draws each petal's outline. */
+
       var edgeTone = 0.92 + 0.2 * smoothstep(0.7, 1, Math.abs(this.v));
-      /* Soften the petal tip so the silhouette dissolves instead of ending
-         in stray marks. */
+
       edgeTone *= 1 - smoothstep(0.85, 1, this.u) * 0.5;
       this.opacity = clamp(
         this.alpha * depthAlpha * formAlpha * petal.tone * petal.gatherTone * edgeTone,
@@ -1060,14 +1014,14 @@
     }
 
     draw(renderer) {
-      /* Below this alpha a glyph is invisible but still costs a rasterise. */
+
       if (this.opacity < 0.045) return;
       renderer.text(
         this.text,
         this.sizePx,
         this.weightIndex,
         this.color,
-        this.opacity,
+        Math.min(1, this.opacity * (CONFIG.text.brightness || 1)),
         this.x,
         this.y,
         this.dirX,
@@ -1076,10 +1030,6 @@
     }
   }
 
-  /* -------------------------------------------------------------------------
-   * Petal
-   * ---------------------------------------------------------------------- */
-
   class Petal {
     constructor(index, layerIndex, layer, angle, manager, densityScale) {
       var rng = mulberry32(CONFIG.seed + index * 7919);
@@ -1087,6 +1037,7 @@
       this.index = index;
       this.layer = layerIndex;
       this.angle = angle;
+      this.kind = layer.kind || "petal";
 
       this.length =
         layer.length *
@@ -1103,20 +1054,20 @@
       this.budHeight = 1 + layerIndex * 0.012 + (rng() - 0.5) * 0.01;
 
       this.phase = rng() * TAU;
-      /* Inner layers sit in shadow so the core reads darker than the rim,
-         with each petal catching the light a little differently. */
+      this.shapeExp = CONFIG.flower.shapeExp || 0.5;
+
       this.tone = clamp(
         (1.25 - layerIndex * 0.15 + (rng() - 0.5) * 0.1) * (0.86 + rng() * 0.26),
         0.45,
         1.25
       );
-      /* Outer ring opens first, then each inner ring follows. */
+
       this.bloomDelay = layerIndex * 0.055 + rng() * 0.07;
       this.bloomDuration = 0.6 + rng() * 0.12;
       this.bloomRaw = 0;
       this.bloomEase = 0;
       this.centerZ = 0;
-      /* gather phase: the bud tightens and darkens, then releases at the burst */
+
       this.tighten = 1;
       this.gatherTone = 1;
 
@@ -1129,10 +1080,16 @@
 
     halfWidth(u) {
       var s = Math.sin(Math.PI * clamp(0.04 + 0.92 * u, 0, 1));
-      return this.width * Math.pow(s, 0.5) * (0.85 + 0.15 * u);
+      return this.width * Math.pow(s, this.shapeExp) * (0.85 + 0.15 * u);
     }
 
     closedPosition(u, v, out) {
+      if (this.kind === "stem" || this.kind === "thorn") {
+        out.x = v * 0.02;
+        out.z = -0.08;
+        out.y = CONFIG.flower.bud.baseY + u * 0.18;
+        return;
+      }
       var t = 0.06 + 0.92 * u;
       var profile = Math.sin(Math.PI * Math.pow(clamp(t, 0, 1), 0.72));
       var r = CONFIG.flower.bud.radius * profile * this.budRadius * this.tighten;
@@ -1145,6 +1102,37 @@
     }
 
     openPosition(u, v, out) {
+      if (this.kind === "stem") {
+        out.x = Math.sin(u * 4.5) * 0.035 + v * 0.02;
+        out.y = -0.15 - u * 0.85;
+        out.z = -0.15;
+        return;
+      }
+      if (this.kind === "thorn") {
+        var side = v < 0 ? -1 : 1;
+        out.x =
+          Math.sin(u * 4.5) * 0.035 + side * (0.02 + Math.abs(v) * 0.055);
+        out.y = -0.2 - u * 0.75 + (Math.abs(v) - 0.5) * 0.05;
+        out.z = -0.13;
+        return;
+      }
+      if (this.kind === "pad") {
+        var pr = (0.15 + 0.85 * u) * 0.6;
+        var pa = this.angle + v * 1.15 + this.layer * 0.27;
+        out.x = Math.cos(pa) * pr * 1.15;
+        out.y = CONFIG.flower.centerY * 0.42 + Math.sin(pa) * pr * 0.34;
+        out.z = -0.24 + (1 - u) * 0.02;
+        return;
+      }
+      if (this.kind === "core") {
+        var cr = u * 0.14;
+        var caa = this.angle + v * 2.2 + this.layer * 0.3;
+        out.x = Math.cos(caa) * cr;
+        out.y = CONFIG.flower.centerY + Math.sin(caa) * cr * 0.9 + 0.02;
+        out.z = 0.18 + (1 - u) * 0.03;
+        return;
+      }
+
       var hw = this.halfWidth(u);
       var lat = v * hw;
       var d =
@@ -1171,7 +1159,7 @@
       var b = this.tmpB;
 
       for (var r = 0; r < rows; r++) {
-        /* Bias rows toward the tip so the outline gets more marks. */
+
         var u = Math.pow((r + 0.5) / rows, 0.9);
         var hw = this.halfWidth(u);
         var cols = Math.max(
@@ -1189,8 +1177,7 @@
             -1,
             1
           );
-          /* Anchor the first and last column to the rim: every row then
-             contributes to a continuous petal outline. */
+
           if (cols > 1 && (c === 0 || c === cols - 1)) {
             v = (c === 0 ? -1 : 1) * (0.94 + rng() * 0.06);
           }
@@ -1201,15 +1188,12 @@
           );
           var edge = Math.abs(v);
 
-          /* Feature light: the rim and tip of each petal catch light, and the
-             whole bloom brightens away from its dark heart. */
           var radial = clamp((this.baseRadius + this.length * uu) / 0.95, 0, 1);
           var light =
             smoothstep(0.66, 0.95, edge) * 0.9 +
             radial * 0.55 +
             smoothstep(0.6, 1, uu) * 0.25;
-          /* A darker band just inside the rim reads as the crease between
-             overlapping petals. */
+
           var crease =
             smoothstep(0.3, 0.55, edge) *
             (1 - smoothstep(0.66, 0.88, edge)) *
@@ -1218,42 +1202,74 @@
           var trans = manager.pickLove(rng, edge > 0.72 || uu > 0.88);
           var relW = manager.width(trans.text);
 
-          /* Fine brush strokes at the rim, fuller marks in the body. */
-          var size = (6 + rng() * 3.2) * grain;
-          if (rng() < 0.08) size += 1.6 * grain;
-          size *= 1 - 0.22 * smoothstep(0.55, 1, edge);
+          var size;
+          var alpha;
+          var palette;
+          var colorIndex;
+          var weightIndex;
+          var darkBias = this.layer / 5;
+
+          if (this.kind === "petal" || this.kind === "filament") {
+            size = (6 + rng() * 3.2) * grain;
+            if (rng() < 0.08) size += 1.6 * grain;
+            size *= 1 - 0.22 * smoothstep(0.55, 1, edge);
+            palette = CONFIG.colors.pinks;
+            var colorT = clamp(
+              darkBias * 0.38 + (1 - light) * 0.44 + crease * 0.1 + rng() * 0.03,
+              0,
+              0.999
+            );
+            colorIndex = Math.min(13, (colorT * 14) | 0);
+            if (edge > 0.9 && radial > 0.85) colorIndex = 14 + ((rng() * 2) | 0);
+            alpha = 0.78 + rng() * 0.18;
+            alpha *= 0.6 + 0.75 * light;
+            alpha *= 1 - crease * 0.25;
+            if (rng() < 0.06) alpha *= 0.6;
+            if (radial < 0.3) alpha = Math.max(alpha, 0.5);
+            weightIndex = edge > 0.62 ? 0 : rng() < 0.55 ? 1 : 0;
+            if (this.kind === "filament") {
+              colorIndex = 11 + ((rng() * 3) | 0);
+              alpha = 0.6 + rng() * 0.3;
+              weightIndex = 0;
+              if (uu > 0.93) {
+                palette = CONFIG.colors.anther;
+                colorIndex = (rng() * palette.length) | 0;
+                size = 5.5 + rng() * 1.5;
+                alpha = 0.9;
+              }
+            }
+          } else if (this.kind === "core") {
+            palette = CONFIG.colors.core;
+            colorIndex = (rng() * palette.length) | 0;
+            size = 5.4 + rng() * 2.8;
+            alpha = 0.75 + rng() * 0.22;
+            weightIndex = rng() < 0.5 ? 1 : 0;
+          } else if (this.kind === "pad") {
+            palette = CONFIG.colors.greens;
+            colorIndex = (rng() * palette.length) | 0;
+            size = 5.8 + rng() * 2.6;
+            alpha = 0.35 + rng() * 0.4;
+            weightIndex = 0;
+          } else if (this.kind === "stem") {
+            palette = CONFIG.colors.greens;
+            colorIndex = (rng() * palette.length) | 0;
+            size = 5.4 + rng() * 2.4;
+            alpha = 0.45 + rng() * 0.4;
+            weightIndex = 0;
+          } else {
+            palette = CONFIG.colors.thorn;
+            colorIndex = (rng() * palette.length) | 0;
+            size = 5.2 + rng() * 2;
+            alpha = 0.55 + rng() * 0.35;
+            weightIndex = 0;
+          }
+
           size = clamp(
             Math.min(size, CONFIG.text.maxPhraseWidth / Math.max(relW, 0.8)),
             5,
             12
           );
-
-          var alpha = 0.78 + rng() * 0.18;
-          alpha *= 0.6 + 0.75 * light;
-          alpha *= 1 - crease * 0.25;
-          if (rng() < 0.06) alpha *= 0.6;
-          /* The heart is shadowed, not empty: keep a visible floor near the
-             centre so the core reads as a dense dark recess. */
-          if (radial < 0.3) alpha = Math.max(alpha, 0.5);
-
-          var palette = CONFIG.colors.pinks;
-          var darkBias = this.layer / 5;
-          /* Deep toward the heart and the petal body, pale along the rim. */
-          var colorT = clamp(
-            darkBias * 0.38 + (1 - light) * 0.44 + crease * 0.1 + rng() * 0.03,
-            0,
-            0.999
-          );
-          /* Map over the 14 core entries; 14-15 are rim-only highlights. */
-          var colorIndex = Math.min(13, (colorT * 14) | 0);
-          if (edge > 0.9 && radial > 0.85) {
-            colorIndex = 14 + ((rng() * 2) | 0);
-            alpha *= 0.8;
-          }
           var color = palette[colorIndex];
-
-          /* Light weight for the rim outline, heavier for the painted body. */
-          var weightIndex = edge > 0.62 ? 0 : rng() < 0.55 ? 1 : 0;
 
           var p = new TextParticle(trans.text, size, alpha, color, rng() * TAU, weightIndex);
           p.u = uu;
@@ -1273,9 +1289,7 @@
           p.by = b.y;
           p.bz = b.z;
 
-          /* Orientation: near the rim the text runs along the petal outline,
-             inside it flows lengthwise. Computed for both states. */
-          var alongEdge = edge > 0.8;
+          var alongEdge = this.kind === "filament" ? false : edge > 0.65;
           var eps = 0.02;
           var ew = 0.06;
 
@@ -1313,7 +1327,6 @@
           p.tby = dy * inv;
           p.tbz = dz * inv;
 
-          /* scattered origin around the bud */
           var sa = rng() * TAU;
           var sr = 0.1 + rng() * 0.45;
           p.sx0 = Math.cos(sa) * sr;
@@ -1324,18 +1337,21 @@
 
           p.formDelay = 0.05 + rng() * 0.44 + (1 - uu) * 0.13;
           p.formDur = 0.45 + rng() * 0.3;
+
           var jitter = (rng() - 0.5) * 0.08;
           p.angleJitter = jitter;
           p.jitterCos = Math.cos(jitter);
           p.jitterSin = Math.sin(jitter);
-          p.snap = rng() < CONFIG.text.snapRatio;
+          p.snap =
+            this.kind === "filament" || alongEdge
+              ? false
+              : rng() < CONFIG.text.snapRatio;
           p.keep = rng();
 
           this.fragments.push(p);
         }
       }
 
-      /* Group by font and colour so the renderer changes state rarely. */
       this.fragments.sort(function (a, b) {
         return (
           a.weightIndex - b.weightIndex ||
@@ -1345,10 +1361,6 @@
       });
     }
   }
-
-  /* -------------------------------------------------------------------------
-   * Flower
-   * ---------------------------------------------------------------------- */
 
   class Flower {
     constructor(manager, densityScale, budget) {
@@ -1375,6 +1387,7 @@
       this.quality = 1;
       this.qualityTarget = 1;
       this.gather = 0;
+      this.shuffle = 0;
       this.debug = {
         drawn: 0,
         minX: 0,
@@ -1395,8 +1408,11 @@
     update(t, frameMs) {
       var bloomStart = CONFIG.timing.bloomStart;
 
-      /* Sample the real frame cost during the gather only, then hold the
-         density steady for the rest of the animation. */
+      if (this.shuffle > 0) {
+        this.shuffle *= 0.9;
+        if (this.shuffle < 0.002) this.shuffle = 0;
+      }
+
       if (t > 0.4 && t < 1.2 && frameMs > 0) {
         this.frameEma = this.frameEma * 0.92 + frameMs * 0.08;
         this.sampledFrame = true;
@@ -1407,17 +1423,14 @@
       }
 
       var target = 1;
-      /* Last-resort floor for very slow devices only; on normal hardware the
-         density never changes after the gather. */
+
       if (this.sampledFrame && this.frameEma > 40) target = 0.7;
-      /* Adapt only while gathering; afterwards the density never pops. */
+
       if (t < 1.2) this.qualityTarget = Math.min(this.qualityTarget, target);
       target = this.qualityTarget;
 
       this.quality = lerp(1, target, smoothstep(0.6, 1.2, t));
 
-      /* Gather: while still closed, the bud tightens and darkens, then the
-         burst releases it (the reference's build-up without dead air). */
       var tighten = easeInOutCubic(
         clamp(
           (t - (bloomStart - CONFIG.timing.tightenDuration)) /
@@ -1444,8 +1457,8 @@
           CONFIG.timing.tightenDarken *
             tighten *
             (1 - clamp(p.bloomEase, 0, 1));
+        p.shuffle = this.shuffle;
 
-        /* approximate petal depth for painter's sorting */
         var profile = Math.sin(Math.PI * Math.pow(0.55, 0.72));
         var budZ =
           CONFIG.flower.bud.radius * profile * p.budRadius *
@@ -1455,6 +1468,20 @@
       }
 
       this.sorted.sort(this.compare);
+    }
+
+    startShuffle() {
+      this.shuffle = 1;
+      var rng = mulberry32(CONFIG.seed + 991);
+      for (var i = 0; i < this.petals.length; i++) {
+        var fs = this.petals[i].fragments;
+        for (var j = 0; j < fs.length; j++) {
+          var f = fs[j];
+          f.shx = (rng() - 0.5) * 0.18;
+          f.shy = (rng() - 0.5) * 0.18;
+          f.shz = (rng() - 0.5) * 0.12;
+        }
+      }
     }
 
     draw(renderer, view, t, from, to) {
@@ -1502,10 +1529,6 @@
       dbg.msTotal = performance.now() - frameStart;
     }
   }
-
-  /* -------------------------------------------------------------------------
-   * Stem
-   * ---------------------------------------------------------------------- */
 
   class Stem {
     constructor(manager, densityScale) {
@@ -1595,10 +1618,6 @@
       }
     }
   }
-
-  /* -------------------------------------------------------------------------
-   * Leaf
-   * ---------------------------------------------------------------------- */
 
   class Leaf {
     constructor(cfg, index, stem, manager, densityScale) {
@@ -1712,10 +1731,6 @@
     }
   }
 
-  /* -------------------------------------------------------------------------
-   * AnimationController
-   * ---------------------------------------------------------------------- */
-
   class AnimationController {
     constructor(render) {
       this.render = render;
@@ -1761,7 +1776,6 @@
       this.frameMs = dt * 1000;
       this.frameEma = this.frameEma * 0.9 + this.frameMs * 0.1;
 
-      /* Locked to 24 fps as requested. */
       var gap = 1000 / 24;
       if (now - this.lastPaint < gap) {
         this.raf = requestAnimationFrame(this.tick);
@@ -1773,10 +1787,6 @@
       this.raf = requestAnimationFrame(this.tick);
     }
   }
-
-  /* -------------------------------------------------------------------------
-   * Boot
-   * ---------------------------------------------------------------------- */
 
   function isLowPower() {
     var cores = navigator.hardwareConcurrency || 8;
@@ -1809,6 +1819,7 @@
     if (!data || !data.love || !data.love.length) return;
 
     buildFontTable();
+    CONFIG.seed = 1 + Math.floor(Math.random() * 99999998);
 
     var view = new View(canvas, hero);
     view.lowPower = isLowPower();
@@ -1829,20 +1840,25 @@
       budget = Math.max(600, Math.round(budget * CONFIG.text.lowPowerFactor));
     }
 
-    /* Detail multiplies the fragment density; the slider starts at 3. */
-    var detailFactor = 3;
+    var detailFactor = 250;
 
-    /* Detail 3 is the tuned default; the curve grows sublinearly so the
-       slider can reach 10 without exploding the fragment count. */
+    function detailFromUi(ui) {
+      return ui <= 100 ? 100 + (ui - 50) * 3 : 250 + (ui - 100) * 2.5;
+    }
+
     function densityFor(detail) {
-      return clamp(Math.sqrt(budget / 2400) * Math.sqrt(detail / 3), 0.5, 2.4);
+      return clamp(
+        Math.sqrt(budget / 2400) * Math.pow(detail / 250, 1.64),
+        0.5,
+        4
+      );
     }
 
     var densityScale = densityFor(detailFactor);
 
     var flower = new Flower(manager, densityScale, budget);
     var idleCache = { ready: false, canvas: null, w: 0, h: 0, dpr: 0 };
-    /* Once the quality restore is done, the flower is static apart from sway. */
+
     var idleAt = CONFIG.timing.settleEnd + 1.1;
 
     function idleCacheValid() {
@@ -1868,7 +1884,7 @@
       ctx.translate(view.w / 2 + swayX, view.h / 2 + swayY);
       ctx.rotate(rot);
       ctx.translate(-view.w / 2, -view.h / 2);
-      /* slight overscan so the rotated blit never shows an edge */
+
       ctx.drawImage(
         idleCache.canvas,
         -view.w * 0.01,
@@ -1895,10 +1911,8 @@
     }
 
     function render(t) {
-      /* Past the settle the animation is static: cache the full-density hero
-         and blit it with a gentle sway afterwards (2D path only; the WebGL
-         path is a single cheap draw call anyway). */
-      var useIdleCache = !renderer.isGL && t >= idleAt;
+
+      var useIdleCache = !renderer.isGL && t >= idleAt && flower.shuffle === 0;
       var cacheReady = idleCacheValid();
       var fade = clamp((t - idleAt) / 0.6, 0, 1);
 
@@ -1907,7 +1921,6 @@
         return;
       }
 
-      /* Front view while the bud forms, easing into a 3/4 top view. */
       var camP = easeInOutCubic(
         clamp(
           (t - CONFIG.camera.start) / (CONFIG.camera.end - CONFIG.camera.start),
@@ -1915,10 +1928,15 @@
           1
         )
       );
-      view.setCamera(CONFIG.camera.pitch * camP, CONFIG.camera.yaw * camP);
-      /* Keep the bloom centred as the world tilts toward the camera. */
+      view.setCamera(
+        CONFIG.camera.pitch * camP + (lookPitch || 0),
+        CONFIG.camera.yaw * camP + (lookYaw || 0)
+      );
+
       view.originY =
-        view.baseOriginY - CONFIG.flower.centerY * (1 - view.cp) * view.scale;
+        view.baseOriginY -
+        CONFIG.flower.centerY * (1 - view.cp) * view.scale +
+        (CONFIG.flower.typeOffsetY || 0) * view.scale;
 
       renderer.begin();
       renderer.backdrop(
@@ -1928,7 +1946,7 @@
       );
 
       flower.update(t, controller.frameMs);
-      /* The cached hero always keeps the full final density. */
+
       if (useIdleCache) flower.quality = 1;
 
       flower.draw(renderer, view, t);
@@ -1969,7 +1987,6 @@
       controller.start();
     }
 
-    /* pause off-screen / in background */
     var io = null;
     if ("IntersectionObserver" in window) {
       io = new IntersectionObserver(
@@ -1988,7 +2005,6 @@
       else if (!reduced()) controller.start();
     });
 
-    /* pause shimmer for reduced motion, but still redraw on resize */
     if (motionQuery.addEventListener) {
       motionQuery.addEventListener("change", function () {
         if (reduced()) controller.seek(10);
@@ -2012,10 +2028,6 @@
       new ResizeObserver(scheduleResize).observe(hero);
     }
 
-    /* --------------------------------------------------------------------
-     * Loader
-     * ------------------------------------------------------------------ */
-
     var loader = document.getElementById("loader");
     var loaderBar = document.getElementById("loader-bar");
     var loaderLabel = document.getElementById("loader-label");
@@ -2036,35 +2048,81 @@
       if (loader) loader.classList.add("is-hidden");
     }
 
-    /* --------------------------------------------------------------------
-     * Tuner
-     * ------------------------------------------------------------------ */
-
-    var seedInput = document.getElementById("ctl-seed");
     var phraseInput = document.getElementById("ctl-phrase");
     var glowInput = document.getElementById("ctl-glow");
     var glowOut = document.getElementById("out-glow");
-    var tiltInput = document.getElementById("ctl-tilt");
-    var tiltOut = document.getElementById("out-tilt");
+    var brightInput = document.getElementById("ctl-brightness");
+    var brightOut = document.getElementById("out-brightness");
     var detailInput = document.getElementById("ctl-detail");
     var detailOut = document.getElementById("out-detail");
-    var grainInput = document.getElementById("ctl-grain");
-    var grainOut = document.getElementById("out-grain");
     var hueInput = document.getElementById("ctl-hue");
     var hueOut = document.getElementById("out-hue");
-    var randomizeBtn = document.getElementById("randomize");
+    var satInput = document.getElementById("ctl-sat");
+    var satOut = document.getElementById("out-sat");
+    var typeButtons = document.querySelectorAll(".type-btn");
     var resetBtn = document.getElementById("reset");
 
-    /* Hue re-tints the flower palette and the site accent together. */
     var basePinks = CONFIG.colors.pinks.slice();
     var baseRose = "#f3a8c8";
     var baseRoseHsl = hexToHsl(baseRose);
+    var satMul = 1;
     var bgGlow = hslToHex(baseRoseHsl[0], 0.5, 0.08);
     document.documentElement.style.setProperty("--bg-glow", bgGlow);
 
+    var defaultLayers = CONFIG.flower.layers;
+    var TYPES = {
+      default: {
+        shapeExp: 0.5,
+        accent: "#f3a8c8",
+        pinks: basePinks.slice()
+      },
+      lotus: {
+        shapeExp: 0.42,
+        accent: "#a8c4f3",
+        offsetY: 0.07,
+        corePinks: CONFIG.colors.core.slice(),
+        pinks: [
+          "#dcebff", "#c4dcff", "#aacdff", "#93bdff", "#7caeff", "#679df5",
+          "#548ce3", "#427acb", "#3169b2", "#235897", "#17477c", "#d3e6ff",
+          "#7caeff", "#679df5", "#f0f6ff", "#cfe4ff"
+        ],
+        layers: [
+          { count: 8, length: 0.6, width: 0.26, cup: -0.03, tilt: -0.05, z: -0.08, base: 0.2 },
+          { count: 7, length: 0.52, width: 0.23, cup: 0.02, tilt: 0, z: 0, base: 0.14 },
+          { count: 6, length: 0.42, width: 0.19, cup: 0.06, tilt: 0.05, z: 0.08, base: 0.08 },
+          { count: 4, kind: "core", length: 0.16, width: 0.1, cup: 0.05, tilt: 0.05, z: 0.3, base: 0 }
+        ]
+      },
+      spider: {
+        shapeExp: 1.05,
+        accent: "#e0483a",
+        offsetY: -0.02,
+        pinks: [
+          "#ff8a7a", "#f7766a", "#ea6258", "#dc5048", "#cc3f38", "#b83029",
+          "#a2231d", "#8c1814", "#760f0c", "#600806", "#4a0403", "#f97e6f",
+          "#cc3f38", "#b83029", "#ffd0c8", "#ffb0a4"
+        ],
+        layers: [
+          { count: 7, length: 0.6, width: 0.12, cup: -0.06, tilt: -0.12, z: -0.05, base: 0.22 },
+          { count: 7, length: 0.52, width: 0.11, cup: -0.02, tilt: -0.06, z: 0, base: 0.16 },
+          { count: 6, length: 0.44, width: 0.1, cup: 0.04, tilt: 0, z: 0.05, base: 0.1 },
+          { count: 5, length: 0.34, width: 0.08, cup: 0.08, tilt: 0.06, z: 0.1, base: 0.05 },
+          { count: 4, length: 0.26, width: 0.06, cup: 0.12, tilt: 0.1, z: 0.15, base: 0 },
+          { count: 7, kind: "filament", length: 0.85, width: 0.02, cup: -0.05, tilt: -0.2, z: 0.1, base: 0.18 },
+          { count: 6, kind: "filament", length: 0.72, width: 0.018, cup: 0.02, tilt: -0.14, z: 0.16, base: 0.12 }
+        ]
+      }
+    };
+    var currentType = "default";
+    var typeSettings = {};
+
     function refresh() {
       idleCache.ready = false;
-      render(Math.max(controller.elapsed, idleAt));
+      render(
+        controller.running
+          ? controller.elapsed
+          : Math.max(controller.elapsed, idleAt)
+      );
     }
 
     function rebuild() {
@@ -2073,18 +2131,20 @@
       refresh();
     }
 
-    function syncTilt() {
-      var deg = Math.round((CONFIG.camera.pitch * 180) / Math.PI);
-      if (tiltInput) tiltInput.value = deg;
-      if (tiltOut) tiltOut.textContent = deg + "°";
-    }
-
     function applyHue(deg) {
       CONFIG.colors.pinks = basePinks.map(function (hex) {
         var hsl = hexToHsl(hex);
-        return hslToHex(hsl[0] + deg, hsl[1], hsl[2]);
+        return hslToHex(hsl[0] + deg, clamp(hsl[1] * satMul, 0, 1), hsl[2]);
       });
-      var rose = hslToHex(baseRoseHsl[0] + deg, baseRoseHsl[1], baseRoseHsl[2]);
+      var rose = hslToHex(
+        baseRoseHsl[0] + deg,
+        clamp(baseRoseHsl[1] * satMul, 0, 1),
+        baseRoseHsl[2]
+      );
+      CONFIG.colors.core = TYPES.lotus.corePinks.map(function (hex) {
+        var hsl = hexToHsl(hex);
+        return hslToHex(hsl[0], clamp(hsl[1] * satMul, 0, 1), hsl[2]);
+      });
       document.documentElement.style.setProperty("--rose", rose);
       bgGlow = hslToHex(baseRoseHsl[0] + deg, 0.5, 0.08);
       document.documentElement.style.setProperty("--bg-glow", bgGlow);
@@ -2092,14 +2152,150 @@
       rebuild();
     }
 
-    if (seedInput) {
-      seedInput.addEventListener("change", function () {
-        var v = clamp(parseInt(seedInput.value, 10) || 1, 1, 99999999);
-        seedInput.value = v;
-        CONFIG.seed = v;
-        rebuild();
-      });
+    function syncDetailWarning() {
+      if (!detailInput) return;
+      var limit =
+        currentType === "lotus" ? 400 : currentType === "spider" ? 450 : 350;
+      var hot =
+        currentType === "default" ? detailFactor >= limit : detailFactor > limit;
+      detailInput.classList.toggle("is-hot", hot);
+      if (detailOut) detailOut.classList.toggle("is-hot", hot);
     }
+
+    function syncTypeButtons() {
+      for (var i = 0; i < typeButtons.length; i++) {
+        var on = typeButtons[i].getAttribute("data-type") === currentType;
+        typeButtons[i].classList.toggle("is-active", on);
+        typeButtons[i].setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+
+    function defaultSettings() {
+      return {
+        phrase: "",
+        glow: "100",
+        brightness: "100",
+        detail: "100",
+        hue: "0",
+        sat: "1"
+      };
+    }
+
+    function captureSettings() {
+      return {
+        phrase: phraseInput ? phraseInput.value : "",
+        glow: glowInput ? glowInput.value : "100",
+        brightness: brightInput ? brightInput.value : "100",
+        detail: detailInput ? detailInput.value : "100",
+        hue: hueInput ? hueInput.value : "0",
+        sat: satInput ? satInput.value : "1"
+      };
+    }
+
+    function restoreSettings(s) {
+      if (phraseInput) phraseInput.value = s.phrase;
+      manager.setPhrase(s.phrase);
+      if (glowInput) glowInput.value = s.glow;
+      CONFIG.glow = parseFloat(s.glow) / 100;
+      if (glowOut) glowOut.textContent = Math.round(parseFloat(s.glow)) + "%";
+      if (brightInput) brightInput.value = s.brightness;
+      CONFIG.text.brightness = parseFloat(s.brightness) / 100;
+      if (brightOut) {
+        brightOut.textContent = Math.round(parseFloat(s.brightness)) + "%";
+      }
+      if (detailInput) detailInput.value = s.detail;
+      detailFactor = detailFromUi(parseFloat(s.detail));
+      if (detailOut) detailOut.textContent = Math.round(parseFloat(s.detail)) + "%";
+      if (hueInput) hueInput.value = s.hue;
+      if (hueOut) hueOut.textContent = Math.round(parseFloat(s.hue)) + "°";
+      if (satInput) satInput.value = s.sat;
+      satMul = parseFloat(s.sat);
+      if (satOut) satOut.textContent = satMul.toFixed(2);
+    }
+
+    function loadType(name) {
+      var type = TYPES[name] || TYPES.default;
+      currentType = TYPES[name] ? name : "default";
+      CONFIG.flower.layers = type.layers || defaultLayers;
+      CONFIG.flower.shapeExp = type.shapeExp;
+      CONFIG.flower.typeOffsetY = type.offsetY || 0;
+      basePinks = type.pinks.slice();
+      baseRose = type.accent;
+      baseRoseHsl = hexToHsl(baseRose);
+      syncTypeButtons();
+      restoreSettings(typeSettings[currentType] || defaultSettings());
+      syncDetailWarning();
+      var fromPinks = CONFIG.colors.pinks.slice();
+      var fromRose = getComputedStyle(document.documentElement)
+        .getPropertyValue("--rose")
+        .trim();
+      applyHue(hueInput ? parseFloat(hueInput.value) || 0 : 0);
+      var toPinks = CONFIG.colors.pinks.slice();
+      var toRose = getComputedStyle(document.documentElement)
+        .getPropertyValue("--rose")
+        .trim();
+      if (fromPinks.length === toPinks.length && fromRose && toRose) {
+        startPaletteTween(fromPinks, toPinks, fromRose, toRose, 550);
+      }
+      if (!reduced()) {
+        flower.startShuffle();
+        refresh();
+      }
+    }
+
+    function applyType(name) {
+      if (name === currentType) return;
+      typeSettings[currentType] = captureSettings();
+      loadType(name);
+    }
+
+    var paletteTween = null;
+
+    function mixHex(a, b, t) {
+      var ar = parseInt(a.substr(1, 2), 16);
+      var ag = parseInt(a.substr(3, 2), 16);
+      var ab = parseInt(a.substr(5, 2), 16);
+      var br = parseInt(b.substr(1, 2), 16);
+      var bg = parseInt(b.substr(3, 2), 16);
+      var bb = parseInt(b.substr(5, 2), 16);
+      var to = function (x) {
+        return ("0" + Math.round(x).toString(16)).slice(-2);
+      };
+      return (
+        "#" + to(ar + (br - ar) * t) + to(ag + (bg - ag) * t) + to(ab + (bb - ab) * t)
+      );
+    }
+
+    function recolorPinkFragments() {
+      for (var i = 0; i < flower.petals.length; i++) {
+        var petal = flower.petals[i];
+        if (petal.kind !== "petal" && petal.kind !== "filament") continue;
+        for (var j = 0; j < petal.fragments.length; j++) {
+          var f = petal.fragments[j];
+          f.color = CONFIG.colors.pinks[f.colorSlot] || f.color;
+        }
+      }
+    }
+
+    function startPaletteTween(from, to, roseFrom, roseTo, ms) {
+      var start = performance.now();
+      var lastPaint = 0;
+      paletteTween = function (now) {
+        var t = clamp((now - start) / ms, 0, 1);
+        var e = smoothstep(0, 1, t);
+        for (var i = 0; i < from.length; i++) {
+          CONFIG.colors.pinks[i] = mixHex(from[i], to[i], e);
+        }
+        document.documentElement.style.setProperty("--rose", mixHex(roseFrom, roseTo, e));
+        recolorPinkFragments();
+        if (now - lastPaint >= 33 || t >= 1) {
+          lastPaint = now;
+          refresh();
+        }
+        if (t >= 1) paletteTween = null;
+      };
+    }
+
     if (phraseInput) {
       phraseInput.addEventListener("change", function () {
         manager.setPhrase(phraseInput.value);
@@ -2117,26 +2313,20 @@
         refresh();
       });
     }
-    if (tiltInput) {
-      tiltInput.addEventListener("input", function () {
-        var v = parseFloat(tiltInput.value);
-        CONFIG.camera.pitch = (v * Math.PI) / 180;
-        if (tiltOut) tiltOut.textContent = v + "°";
+    if (brightInput) {
+      brightInput.addEventListener("input", function () {
+        var v = parseFloat(brightInput.value);
+        CONFIG.text.brightness = v / 100;
+        if (brightOut) brightOut.textContent = Math.round(v) + "%";
         refresh();
       });
     }
     if (detailInput) {
       detailInput.addEventListener("input", function () {
-        detailFactor = parseFloat(detailInput.value);
-        if (detailOut) detailOut.textContent = detailFactor.toFixed(2);
-        rebuild();
-      });
-    }
-    if (grainInput) {
-      grainInput.addEventListener("input", function () {
-        var v = parseFloat(grainInput.value);
-        CONFIG.text.grain = v;
-        if (grainOut) grainOut.textContent = v.toFixed(2);
+        var ui = parseFloat(detailInput.value);
+        detailFactor = detailFromUi(ui);
+        if (detailOut) detailOut.textContent = Math.round(ui) + "%";
+        syncDetailWarning();
         rebuild();
       });
     }
@@ -2147,65 +2337,88 @@
         applyHue(v);
       });
     }
-    if (randomizeBtn) {
-      randomizeBtn.addEventListener("click", function () {
-        var v = 1 + Math.floor(Math.random() * 99999998);
-        if (seedInput) seedInput.value = v;
-        CONFIG.seed = v;
-        rebuild();
+    if (satInput) {
+      satInput.addEventListener("input", function () {
+        satMul = parseFloat(satInput.value);
+        if (satOut) satOut.textContent = satMul.toFixed(2);
+        applyHue(hueInput ? parseFloat(hueInput.value) || 0 : 0);
+      });
+    }
+    for (var ti = 0; ti < typeButtons.length; ti++) {
+      typeButtons[ti].addEventListener("click", function () {
+        applyType(this.getAttribute("data-type"));
       });
     }
     if (resetBtn) {
       resetBtn.addEventListener("click", function () {
-        CONFIG.seed = 14022026;
-        CONFIG.glow = 1;
+        typeSettings = {};
         CONFIG.camera.pitch = 0.66;
         CONFIG.camera.yaw = 0.24;
-        CONFIG.text.grain = 1;
-        detailFactor = 3;
-        manager.setPhrase("");
-        if (seedInput) seedInput.value = "14022026";
-        if (phraseInput) phraseInput.value = "";
-        if (glowInput) glowInput.value = "100";
-        if (glowOut) glowOut.textContent = "100%";
-        if (tiltInput) tiltInput.value = "38";
-        if (tiltOut) tiltOut.textContent = "38°";
-        if (detailInput) detailInput.value = "3";
-        if (detailOut) detailOut.textContent = "3.00";
-        if (grainInput) grainInput.value = "1";
-        if (grainOut) grainOut.textContent = "1.00";
-        if (hueInput) hueInput.value = "0";
-        if (hueOut) hueOut.textContent = "0°";
-        applyHue(0);
+        loadType("default");
       });
     }
 
-    /* Press and hold on the flower to change the viewing angle. */
-    var drag = null;
-    canvas.addEventListener("pointerdown", function (e) {
-      drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
-    });
-    canvas.addEventListener("pointermove", function (e) {
-      if (!drag || e.pointerId !== drag.id) return;
-      var dx = e.clientX - drag.x;
-      var dy = e.clientY - drag.y;
-      drag.x = e.clientX;
-      drag.y = e.clientY;
-      CONFIG.camera.pitch = clamp(CONFIG.camera.pitch + dy * 0.006, 0, 0.95);
-      CONFIG.camera.yaw = clamp(CONFIG.camera.yaw + dx * 0.006, -0.9, 0.9);
-      syncTilt();
-      refresh();
-    });
-    function endDrag(e) {
-      if (drag && e.pointerId === drag.id) drag = null;
+    var cursorEl = document.getElementById("cursor");
+    var cursorDot = document.getElementById("cursor-dot");
+    var cursorRing = document.getElementById("cursor-ring");
+    if (
+      cursorEl && cursorDot && cursorRing &&
+      window.matchMedia && window.matchMedia("(pointer: fine)").matches
+    ) {
+      cursorEl.classList.add("is-hidden");
+      var mx = -100, my = -100, rx = -100, ry = -100;
+      document.addEventListener("pointermove", function (e) {
+        if (e.pointerType === "touch") return;
+        mx = e.clientX;
+        my = e.clientY;
+        cursorDot.style.transform = "translate3d(" + mx + "px," + my + "px,0)";
+        cursorEl.classList.remove("is-hidden");
+      });
+      document.addEventListener("pointerleave", function () {
+        cursorEl.classList.add("is-hidden");
+      });
+      (function ringLoop() {
+        rx += (mx - rx) * 0.16;
+        ry += (my - ry) * 0.16;
+        cursorRing.style.transform = "translate3d(" + rx + "px," + ry + "px,0)";
+        requestAnimationFrame(ringLoop);
+      })();
     }
-    canvas.addEventListener("pointerup", endDrag);
-    canvas.addEventListener("pointercancel", endDrag);
 
-    /* --------------------------------------------------------------------
-     * Export the settled bloom as a 1080 × 1080 PNG
-     * ------------------------------------------------------------------ */
+    var lookYaw = 0;
+    var lookPitch = 0;
+    var targetYaw = 0;
+    var targetPitch = 0;
+    var lastLookMove = 0;
+    var lastLookPaint = 0;
+
+    document.addEventListener("pointermove", function (e) {
+      if (e.pointerType === "touch") return;
+      var nx = e.clientX / window.innerWidth - 0.5;
+      var ny = e.clientY / window.innerHeight - 0.5;
+      targetYaw = nx * 0.4;
+      targetPitch = -ny * 0.3;
+      lastLookMove = performance.now();
+    });
+
+    (function lookLoop() {
+      var now = performance.now();
+      var idle = now - lastLookMove > 700;
+      var ty = idle ? 0 : targetYaw;
+      var tp = idle ? 0 : targetPitch;
+      var k = idle ? 0.05 : 0.045;
+      lookYaw += (ty - lookYaw) * k;
+      lookPitch += (tp - lookPitch) * k;
+      var moving =
+        Math.abs(lookYaw) + Math.abs(lookPitch) > 0.0008 ||
+        Math.abs(ty) + Math.abs(tp) > 0.0008;
+      if (paletteTween) paletteTween(now);
+      if (moving && now - lastLookPaint > 1000 / 24) {
+        lastLookPaint = now;
+        refresh();
+      }
+      requestAnimationFrame(lookLoop);
+    })();
 
     var exportBtn = document.getElementById("export-btn");
 
@@ -2241,7 +2454,9 @@
         (view.sizeFactor / eview.sizeFactor) * (eview.scale / view.scale);
       eview.setCamera(CONFIG.camera.pitch, CONFIG.camera.yaw);
       eview.originY =
-        eview.baseOriginY - CONFIG.flower.centerY * (1 - eview.cp) * eview.scale;
+        eview.baseOriginY -
+        CONFIG.flower.centerY * (1 - eview.cp) * eview.scale +
+        (CONFIG.flower.typeOffsetY || 0) * eview.scale;
 
       var erenderer = new CanvasRenderer(ectx);
       erenderer.resize(ew, eh, 1);
@@ -2311,16 +2526,23 @@
       requestAnimationFrame(chunk);
     }
 
-    if (exportBtn) exportBtn.addEventListener("click", exportPng);
+    if (exportBtn) {
+      exportBtn.addEventListener("click", function () {
+        exportBtn.classList.remove("is-popping");
+        void exportBtn.offsetWidth;
+        exportBtn.classList.add("is-popping");
+        exportPng();
+      });
+      exportBtn.addEventListener("animationend", function () {
+        exportBtn.classList.remove("is-popping");
+      });
+    }
 
-    /* Reveal the hero once everything is ready (with a minimum dwell so the
-       loader never flashes). */
     var bootedAt = performance.now();
     setTimeout(function () {
       hideLoader();
     }, Math.max(0, 380 - (performance.now() - bootedAt)));
 
-    /* Small public surface for customisation and testing. */
     window.FlowerHero = {
       replay: replay,
       seek: function (seconds) {
@@ -2380,7 +2602,7 @@
       get time() {
         return controller.elapsed;
       },
-      /* internal handles for profiling in the console */
+
       get _flower() {
         return flower;
       },
