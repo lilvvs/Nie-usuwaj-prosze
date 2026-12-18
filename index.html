@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050505">
+  <meta name="description" content="A generative typographic flower made from 'I love you' in more than one hundred languages.">
+  <title>Florilegium — Love, in every tongue</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23050505'/%3E%3Cg fill='%23f3a8c8'%3E%3Cellipse cx='16' cy='9' rx='4' ry='6'/%3E%3Cellipse cx='16' cy='23' rx='4' ry='6'/%3E%3Cellipse cx='9' cy='16' rx='6' ry='4'/%3E%3Cellipse cx='23' cy='16' rx='6' ry='4'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23e75c98'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="hero" id="hero">
+    <canvas
+      id="flower-canvas"
+      class="hero__canvas"
+      role="img"
+      aria-label="An animated flower made of the words 'I love you' in more than one hundred languages. A pink bud forms and unfolds into a wide, layered bloom."
+    >
+      An animated flower made of the words “I love you” in more than one hundred
+      languages, forming a bud that blooms open.
+    </canvas>
+
+    <header class="masthead">
+      <p class="masthead__mark">florilegium</p>
+      <p class="masthead__note">Interactive demo project | Y3.DESIGN</p>
+    </header>
+
+    <div class="stage-bottom">
+      <section class="panel" aria-label="Bloom settings and export">
+        <div class="tuner">
+          <div class="tuner__head">
+            <h1 class="tuner__title">Bloom settings</h1>
+            <div class="tuner__actions">
+              <button class="tuner__dice" id="randomize" type="button">Randomise</button>
+              <button class="tuner__dice" id="reset" type="button">Reset</button>
+            </div>
+          </div>
+          <div class="tuner__grid">
+            <label class="control control--seed">
+              <span class="control__label">Seed</span>
+              <input id="ctl-seed" class="control__seed" type="number" min="1" max="99999999" step="1" value="14022026">
+            </label>
+            <label class="control control--seed">
+              <span class="control__label">Text</span>
+              <input id="ctl-phrase" class="control__seed" type="text" placeholder="I love you" maxlength="40">
+            </label>
+            <label class="control">
+              <span class="control__label">Glow</span>
+              <input id="ctl-glow" type="range" min="0" max="200" step="5" value="100">
+              <output id="out-glow" for="ctl-glow">100%</output>
+            </label>
+            <label class="control">
+              <span class="control__label">Angle</span>
+              <input id="ctl-tilt" type="range" min="0" max="52" step="1" value="38">
+              <output id="out-tilt" for="ctl-tilt">38°</output>
+            </label>
+            <label class="control">
+              <span class="control__label">Detail</span>
+              <input id="ctl-detail" type="range" min="1" max="10" step="0.25" value="3">
+              <output id="out-detail" for="ctl-detail">3.00</output>
+            </label>
+            <label class="control">
+              <span class="control__label">Grain</span>
+              <input id="ctl-grain" type="range" min="0.6" max="1.5" step="0.05" value="1">
+              <output id="out-grain" for="ctl-grain">1.00</output>
+            </label>
+            <label class="control">
+              <span class="control__label">Hue</span>
+              <input id="ctl-hue" type="range" min="-180" max="180" step="1" value="0">
+              <output id="out-hue" for="ctl-hue">0°</output>
+            </label>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="replay" id="replay" type="button">
+            <span>Replay bloom</span>
+            <span class="replay__glyph" aria-hidden="true">↻</span>
+          </button>
+          <div class="export">
+            <span class="export__label">PNG · 1080 × 1080</span>
+            <button class="export__btn" id="export-btn" type="button">Export</button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="site-footer">
+        <a class="site-footer__brand" href="https://y3.design/" target="_blank" rel="noopener">
+          <svg class="site-footer__logo" viewBox="0 0 2000 2000" aria-hidden="true" focusable="false"><path d="M1506.4,420.7h-580v200h296.8L984.8,859.1l-1.2-1.2L545.1,419.3L403.7,560.8l422.7,422.8v597.2h680v-200l-380-380l380-380V420.7z M1223.6,1380.7h-197.2v-197.2L1223.6,1380.7z"></path></svg>
+          <span>Y3Design</span>
+        </a>
+        <p class="site-footer__note">Multimedia studio · Based in Poland · Working worldwide</p>
+        <nav class="site-footer__links" aria-label="Y3 Design links">
+          <a href="https://y3.design/" target="_blank" rel="noopener">y3.design</a>
+          <a href="mailto:contact@y3.design">contact@y3.design</a>
+        </nav>
+        <p class="site-footer__legal">© 2026 Y3Design</p>
+      </footer>
+    </div>
+
+    <div class="loader" id="loader" role="status" aria-live="polite">
+      <div class="loader__inner">
+        <p class="loader__mark">florilegium</p>
+        <div class="loader__track"><span class="loader__bar" id="loader-bar"></span></div>
+        <p class="loader__label" id="loader-label">Growing the bloom…</p>
+      </div>
+    </div>
+
+    <noscript>
+      <p class="noscript">This hero is drawn with JavaScript. The flower is built from
+      “I love you” in more than one hundred languages.</p>
+      <style>.loader { display: none; }</style>
+    </noscript>
+  </main>
+
+  <script src="translations.js" defer></script>
+  <script src="script.js" defer></script>
+</body>
+</html>
